@@ -16,11 +16,11 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      # 1. Checkout GitHub repository
+      # 1. Checkout repository
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. Extract outer ZIP and actual v23 project ZIP
+      # 2. Extract outer and inner ZIP
       - name: Extract and verify v23 project
         shell: bash
         run: |
@@ -29,35 +29,23 @@ jobs:
           OUTER_ZIP="DEVINE-FON-ROULETTE-v23-DASHBOARD-COLOURS.zip"
           INNER_ZIP_NAME="DEVINE-FON-ROULETTE-v23-FIXED.zip"
 
-          if [[ ! -f "$OUTER_ZIP" ]]; then
-            echo "::error::Outer ZIP not found: $OUTER_ZIP"
-            ls -la
-            exit 1
-          fi
+          test -f "$OUTER_ZIP"
 
           mkdir -p outer_extracted project_extracted
 
-          echo "Checking outer ZIP..."
           unzip -t "$OUTER_ZIP"
-
-          echo "Extracting outer ZIP..."
           unzip -q "$OUTER_ZIP" -d outer_extracted
 
           INNER_ZIP=$(find outer_extracted -type f \
             -name "$INNER_ZIP_NAME" -print -quit)
 
           if [[ -z "$INNER_ZIP" ]]; then
-            echo "::error::Inner v23 project ZIP not found."
+            echo "::error::Inner v23 ZIP not found."
             find outer_extracted -type f
             exit 1
           fi
 
-          echo "Found inner ZIP: $INNER_ZIP"
-
-          echo "Checking inner ZIP..."
           unzip -t "$INNER_ZIP"
-
-          echo "Extracting inner Android project..."
           unzip -q "$INNER_ZIP" -d project_extracted
 
           PACKAGE_JSON=$(find project_extracted -type f \
@@ -71,10 +59,9 @@ jobs:
           fi
 
           PROJECT_DIR="$(dirname "$PACKAGE_JSON")"
-
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "SUCCESS: Android project found at $PROJECT_DIR"
+          echo "Android project: $PROJECT_DIR"
 
       # 3. Setup Java
       - name: Setup Java
@@ -83,7 +70,7 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # 4. Setup Node.js
+      # 4. Setup Node
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -99,7 +86,7 @@ jobs:
             -type f -name sdkmanager -print -quit)
 
           if [[ -z "$SDKMANAGER" ]]; then
-            echo "::error::Android SDK manager not found."
+            echo "::error::SDK manager not found."
             exit 1
           fi
 
@@ -110,7 +97,20 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      # 6. Install project dependencies
+      # 6. Correct invalid Filesystem dependency
+      - name: Fix Capacitor Filesystem version
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cd "$PROJECT_DIR"
+
+          npm pkg set 'dependencies.@capacitor/filesystem=^7.1.9'
+
+          echo "Corrected Filesystem dependency:"
+          npm pkg get 'dependencies.@capacitor/filesystem'
+
+      # 7. Install dependencies
       - name: Install Capacitor dependencies
         shell: bash
         run: |
@@ -120,9 +120,7 @@ jobs:
 
           npm install
 
-          echo "Dependencies installed."
-
-      # 7. Build JavaScript bundle
+      # 8. Build web application
       - name: Build web application
         shell: bash
         run: |
@@ -134,9 +132,7 @@ jobs:
 
           test -f www/bundle.js
 
-          echo "Web application bundle created."
-
-      # 8. Create Android platform if missing
+      # 9. Prepare Android
       - name: Prepare Android platform
         shell: bash
         run: |
@@ -148,7 +144,7 @@ jobs:
             npx cap add android
           fi
 
-      # 9. Sync Capacitor
+      # 10. Sync Capacitor
       - name: Sync Android project
         shell: bash
         run: |
@@ -158,7 +154,7 @@ jobs:
 
           npx cap sync android
 
-      # 10. Apply Android branding
+      # 11. Apply branding
       - name: Apply Android branding
         shell: bash
         run: |
@@ -166,14 +162,11 @@ jobs:
 
           cd "$PROJECT_DIR"
 
-          if [[ ! -f scripts/apply-android-branding.sh ]]; then
-            echo "::error::Branding script not found."
-            exit 1
-          fi
+          test -f scripts/apply-android-branding.sh
 
           bash scripts/apply-android-branding.sh
 
-      # 11. Verify Android project
+      # 12. Verify project
       - name: Verify Android project
         shell: bash
         run: |
@@ -181,14 +174,15 @@ jobs:
 
           test -f android/gradlew
           test -f android/app/src/main/AndroidManifest.xml
+          test -f www/bundle.js
 
           chmod +x android/gradlew
 
           node --check www/app.js
 
-          echo "Android project verification passed."
+          echo "Project verification passed."
 
-      # 12. Build APK
+      # 13. Build APK
       - name: Build Android APK
         shell: bash
         run: |
@@ -198,7 +192,7 @@ jobs:
 
           ./gradlew --no-daemon assembleDebug
 
-      # 13. Verify APK
+      # 14. Verify APK
       - name: Verify APK
         shell: bash
         run: |
@@ -207,13 +201,13 @@ jobs:
           APK="$PROJECT_DIR/android/app/build/outputs/apk/debug/app-debug.apk"
 
           if [[ ! -f "$APK" ]]; then
-            echo "::error::APK was not generated."
+            echo "::error::APK not generated."
             exit 1
           fi
 
           ls -lh "$APK"
 
-      # 14. Upload APK
+      # 15. Upload APK
       - name: Upload v23 APK
         uses: actions/upload-artifact@v4
         with:
