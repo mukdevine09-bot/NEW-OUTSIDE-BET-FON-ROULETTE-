@@ -27,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          OUTER_ZIP="DEVINE-FON-ROULETTE-v24-COMPACT-REPORT.zip"
+          OUTER_ZIP="DEVINE-FON-ROULETTE-v24-DUPLICATE-FIX.zip"
           INNER_ZIP_NAME="DEVINE-FON-ROULETTE-v24-FIXED.zip"
 
           if [[ ! -f "$OUTER_ZIP" ]]; then
