@@ -16,56 +16,57 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      # 1. Checkout repository
+      # 1. Checkout GitHub repository
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. Extract and verify v23 ZIP
+      # 2. Extract outer ZIP and actual v23 project ZIP
       - name: Extract and verify v23 project
         shell: bash
         run: |
           set -euo pipefail
 
-          ZIP_FILE="DEVINE-FON-ROULETTE-v23-DASHBOARD-COLOURS.zip"
+          OUTER_ZIP="DEVINE-FON-ROULETTE-v23-DASHBOARD-COLOURS.zip"
+          INNER_ZIP_NAME="DEVINE-FON-ROULETTE-v23-FIXED.zip"
 
-          if [[ ! -f "$ZIP_FILE" ]]; then
-            echo "::error::Project ZIP not found: $ZIP_FILE"
-            echo "Files in repository:"
+          if [[ ! -f "$OUTER_ZIP" ]]; then
+            echo "::error::Outer ZIP not found: $OUTER_ZIP"
             ls -la
             exit 1
           fi
 
           mkdir -p outer_extracted project_extracted
 
-          echo "Checking ZIP integrity..."
-          unzip -t "$ZIP_FILE"
+          echo "Checking outer ZIP..."
+          unzip -t "$OUTER_ZIP"
 
-          echo "Extracting v23 package..."
-          unzip -q "$ZIP_FILE" -d outer_extracted
+          echo "Extracting outer ZIP..."
+          unzip -q "$OUTER_ZIP" -d outer_extracted
 
-          # Find the inner Android project ZIP
           INNER_ZIP=$(find outer_extracted -type f \
-            -name "DEVINE-FON-ROULETTE-FRESH-STRATEGY-REPORT-v18.zip" \
-            -print -quit)
+            -name "$INNER_ZIP_NAME" -print -quit)
 
-          if [[ -n "$INNER_ZIP" ]]; then
-            echo "Inner project ZIP found: $INNER_ZIP"
-            unzip -t "$INNER_ZIP"
-            unzip -q "$INNER_ZIP" -d project_extracted
-          else
-            echo "No inner v18 ZIP found. Checking for direct Android project..."
-            cp -a outer_extracted/. project_extracted/
+          if [[ -z "$INNER_ZIP" ]]; then
+            echo "::error::Inner v23 project ZIP not found."
+            find outer_extracted -type f
+            exit 1
           fi
 
-          # Locate Android source project
+          echo "Found inner ZIP: $INNER_ZIP"
+
+          echo "Checking inner ZIP..."
+          unzip -t "$INNER_ZIP"
+
+          echo "Extracting inner Android project..."
+          unzip -q "$INNER_ZIP" -d project_extracted
+
           PACKAGE_JSON=$(find project_extracted -type f \
             -path "*/source/devine-fon-android/package.json" \
             -print -quit)
 
           if [[ -z "$PACKAGE_JSON" ]]; then
             echo "::error::Android package.json not found."
-            echo "Extracted files:"
-            find project_extracted -maxdepth 9 -type f | head -200
+            find project_extracted -maxdepth 8 -type f | head -150
             exit 1
           fi
 
@@ -73,7 +74,7 @@ jobs:
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Android project found: $PROJECT_DIR"
+          echo "SUCCESS: Android project found at $PROJECT_DIR"
 
       # 3. Setup Java
       - name: Setup Java
@@ -109,7 +110,7 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      # 6. Install Capacitor dependencies
+      # 6. Install project dependencies
       - name: Install Capacitor dependencies
         shell: bash
         run: |
@@ -119,11 +120,9 @@ jobs:
 
           npm install
 
-          if [[ ! -d android ]]; then
-            npx cap add android
-          fi
+          echo "Dependencies installed."
 
-      # 7. Build web application
+      # 7. Build JavaScript bundle
       - name: Build web application
         shell: bash
         run: |
@@ -131,13 +130,25 @@ jobs:
 
           cd "$PROJECT_DIR"
 
-          if npm run | grep -qE '^[[:space:]]+build'; then
-            npm run build
-          else
-            echo "No build script defined; using existing web assets."
+          npm run build
+
+          test -f www/bundle.js
+
+          echo "Web application bundle created."
+
+      # 8. Create Android platform if missing
+      - name: Prepare Android platform
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cd "$PROJECT_DIR"
+
+          if [[ ! -d android ]]; then
+            npx cap add android
           fi
 
-      # 8. Sync Android project
+      # 9. Sync Capacitor
       - name: Sync Android project
         shell: bash
         run: |
@@ -147,7 +158,7 @@ jobs:
 
           npx cap sync android
 
-      # 9. Apply Android branding
+      # 10. Apply Android branding
       - name: Apply Android branding
         shell: bash
         run: |
@@ -155,31 +166,29 @@ jobs:
 
           cd "$PROJECT_DIR"
 
-          if [[ -f scripts/apply-android-branding.sh ]]; then
-            bash scripts/apply-android-branding.sh
-          else
-            echo "::error::Android branding script not found."
+          if [[ ! -f scripts/apply-android-branding.sh ]]; then
+            echo "::error::Branding script not found."
             exit 1
           fi
 
-      # 10. Verify Android project
+          bash scripts/apply-android-branding.sh
+
+      # 11. Verify Android project
       - name: Verify Android project
         shell: bash
         run: |
           set -euo pipefail
 
-          test -f "$PROJECT_DIR/android/gradlew"
-          test -f "$PROJECT_DIR/android/app/src/main/AndroidManifest.xml"
+          test -f android/gradlew
+          test -f android/app/src/main/AndroidManifest.xml
 
-          chmod +x "$PROJECT_DIR/android/gradlew"
+          chmod +x android/gradlew
 
-          if [[ -f "$PROJECT_DIR/www/app.js" ]]; then
-            node --check "$PROJECT_DIR/www/app.js"
-          fi
+          node --check www/app.js
 
           echo "Android project verification passed."
 
-      # 11. Build APK
+      # 12. Build APK
       - name: Build Android APK
         shell: bash
         run: |
@@ -189,7 +198,22 @@ jobs:
 
           ./gradlew --no-daemon assembleDebug
 
-      # 12. Upload APK
+      # 13. Verify APK
+      - name: Verify APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK="$PROJECT_DIR/android/app/build/outputs/apk/debug/app-debug.apk"
+
+          if [[ ! -f "$APK" ]]; then
+            echo "::error::APK was not generated."
+            exit 1
+          fi
+
+          ls -lh "$APK"
+
+      # 14. Upload APK
       - name: Upload v23 APK
         uses: actions/upload-artifact@v4
         with:
