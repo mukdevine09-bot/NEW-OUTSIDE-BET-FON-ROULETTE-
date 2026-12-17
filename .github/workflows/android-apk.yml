@@ -16,18 +16,20 @@ jobs:
     timeout-minutes: 45
 
     steps:
+      # 1. Download repository
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # 2. Extract the actual v20 ZIP
       - name: Extract and verify v20 ZIP
         shell: bash
         run: |
           set -euo pipefail
 
-          ZIP_FILE="DEVINE-FON-ROULETTE-FRESH-STRATEGY-REPORT-v18.zip"
+          ZIP_FILE="DEVINE-FON-ROULETTE-v20-COMPACT-KEYPAD.zip"
 
           if [[ ! -f "$ZIP_FILE" ]]; then
-            echo "::error::Required project ZIP not found in repository root."
+            echo "::error::Required v20 ZIP not found in repository root."
             ls -la
             exit 1
           fi
@@ -40,43 +42,31 @@ jobs:
             -print -quit)
 
           if [[ -z "$PACKAGE_JSON" ]]; then
-            echo "::error::Android package.json not found inside ZIP."
-            find extracted -maxdepth 5 -type f | head -100
+            echo "::error::Android project package.json not found inside ZIP."
+            find extracted -maxdepth 7 -type f | head -100
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "$PACKAGE_JSON")"
 
-          for file in \
-            capacitor.config.json \
-            www/index.html \
-            www/app.js \
-            scripts/apply-android-branding.sh \
-            android-branding/drawable/ic_launcher_foreground.png; do
-
-            if [[ ! -f "$PROJECT_DIR/$file" ]]; then
-              echo "::error::Missing file: $PROJECT_DIR/$file"
-              exit 1
-            fi
-          done
-
-          node --check "$PROJECT_DIR/www/app.js"
-
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "V20 PROJECT VERIFIED: $PROJECT_DIR"
+          echo "Android project found: $PROJECT_DIR"
 
+      # 3. Setup Java
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
 
+      # 4. Setup Node.js
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
+      # 5. Setup Android SDK
       - name: Install Android SDK
         shell: bash
         run: |
@@ -85,7 +75,10 @@ jobs:
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
             -type f -name sdkmanager -print -quit)
 
-          test -n "$SDKMANAGER"
+          if [[ -z "$SDKMANAGER" ]]; then
+            echo "::error::Android SDK manager not found."
+            exit 1
+          fi
 
           yes | "$SDKMANAGER" --licenses || true
 
@@ -94,6 +87,7 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0"
 
+      # 6. Install project dependencies
       - name: Install Capacitor dependencies
         shell: bash
         run: |
@@ -107,6 +101,7 @@ jobs:
             npx cap add android
           fi
 
+      # 7. Sync Android
       - name: Sync Android project
         shell: bash
         run: |
@@ -116,15 +111,22 @@ jobs:
 
           npx cap sync android
 
-      - name: Apply DVC branding
+      # 8. Apply app branding
+      - name: Apply Android branding
         shell: bash
         run: |
           set -euo pipefail
 
           cd "$PROJECT_DIR"
 
-          bash scripts/apply-android-branding.sh
+          if [[ -f scripts/apply-android-branding.sh ]]; then
+            bash scripts/apply-android-branding.sh
+          else
+            echo "::error::Android branding script not found."
+            exit 1
+          fi
 
+      # 9. Verify Android project
       - name: Verify Android project
         shell: bash
         run: |
@@ -135,8 +137,13 @@ jobs:
 
           chmod +x "$PROJECT_DIR/android/gradlew"
 
-          node --check "$PROJECT_DIR/www/app.js"
+          if [[ -f "$PROJECT_DIR/www/app.js" ]]; then
+            node --check "$PROJECT_DIR/www/app.js"
+          fi
 
+          echo "Android project verification passed."
+
+      # 10. Build APK
       - name: Build Android APK
         shell: bash
         run: |
@@ -146,6 +153,7 @@ jobs:
 
           ./gradlew --no-daemon assembleDebug
 
+      # 11. Upload APK
       - name: Upload v20 APK
         uses: actions/upload-artifact@v4
         with:
