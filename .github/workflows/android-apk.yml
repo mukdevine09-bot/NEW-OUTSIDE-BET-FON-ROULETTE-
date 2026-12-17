@@ -1,5 +1,5 @@
 
-name: Build DEVINE FON ROULETTE v20 APK
+name: Build DEVINE FON ROULETTE v23 APK
 
 on:
   workflow_dispatch:
@@ -20,54 +20,35 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. Extract outer ZIP and inner project ZIP
-      - name: Extract and verify v20 project
+      # 2. Extract and verify v23 project
+      - name: Extract and verify v23 project
         shell: bash
         run: |
           set -euo pipefail
 
-          OUTER_ZIP="DEVINE-FON-ROULETTE-v20-COMPACT-KEYPAD.zip"
-          INNER_ZIP_NAME="DEVINE-FON-ROULETTE-FRESH-STRATEGY-REPORT-v18.zip"
+          ZIP_FILE="DEVINE-FON-ROULETTE-v23-FIXED.zip"
 
-          if [[ ! -f "$OUTER_ZIP" ]]; then
-            echo "::error::Outer v20 ZIP not found."
+          if [[ ! -f "$ZIP_FILE" ]]; then
+            echo "::error::Project ZIP not found: $ZIP_FILE"
             ls -la
             exit 1
           fi
 
-          mkdir -p outer_extracted project_extracted
-
-          echo "Extracting outer ZIP..."
-          unzip -q "$OUTER_ZIP" -d outer_extracted
-
-          INNER_ZIP=$(find outer_extracted -type f \
-            -name "$INNER_ZIP_NAME" -print -quit)
-
-          if [[ -z "$INNER_ZIP" ]]; then
-            echo "::error::Inner project ZIP not found."
-            find outer_extracted -type f
-            exit 1
-          fi
-
-          echo "Found inner ZIP: $INNER_ZIP"
-          echo "Extracting inner project ZIP..."
-
-          unzip -q "$INNER_ZIP" -d project_extracted
+          mkdir -p project_extracted
+          unzip -q "$ZIP_FILE" -d project_extracted
 
           PACKAGE_JSON=$(find project_extracted -type f \
             -path "*/source/devine-fon-android/package.json" \
             -print -quit)
 
           if [[ -z "$PACKAGE_JSON" ]]; then
-            echo "::error::Android package.json not found after extracting both ZIPs."
-            find project_extracted -maxdepth 8 -type f | head -150
+            echo "::error::Android package.json not found in project ZIP."
+            find project_extracted -maxdepth 7 -type f | head -150
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "$PACKAGE_JSON")"
-
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
           echo "Android project found: $PROJECT_DIR"
 
       # 3. Setup Java
@@ -83,7 +64,7 @@ jobs:
         with:
           node-version: "22"
 
-      # 5. Setup Android SDK
+      # 5. Install Android SDK
       - name: Install Android SDK
         shell: bash
         run: |
@@ -118,17 +99,25 @@ jobs:
             npx cap add android
           fi
 
-      # 7. Sync Android project
+      # 7. Build web application and native file plugins
+      - name: Bundle app and native file plugins
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cd "$PROJECT_DIR"
+          npm run build
+
+      # 8. Sync Android
       - name: Sync Android project
         shell: bash
         run: |
           set -euo pipefail
 
           cd "$PROJECT_DIR"
-
           npx cap sync android
 
-      # 8. Apply Android branding
+      # 9. Apply Android branding
       - name: Apply Android branding
         shell: bash
         run: |
@@ -136,15 +125,11 @@ jobs:
 
           cd "$PROJECT_DIR"
 
-          if [[ ! -f scripts/apply-android-branding.sh ]]; then
-            echo "::error::Android branding script not found."
-            exit 1
-          fi
-
+          test -f scripts/apply-android-branding.sh
           bash scripts/apply-android-branding.sh
 
-      # 9. Verify Android project
-      - name: Verify Android project
+      # 10. Verify project and JavaScript
+      - name: Verify project and JavaScript
         shell: bash
         run: |
           set -euo pipefail
@@ -154,13 +139,9 @@ jobs:
 
           chmod +x "$PROJECT_DIR/android/gradlew"
 
-          if [[ -f "$PROJECT_DIR/www/app.js" ]]; then
-            node --check "$PROJECT_DIR/www/app.js"
-          fi
+          node --check "$PROJECT_DIR/www/app.js"
 
-          echo "Android project verification passed."
-
-      # 10. Build APK
+      # 11. Build APK
       - name: Build Android APK
         shell: bash
         run: |
@@ -170,11 +151,11 @@ jobs:
 
           ./gradlew --no-daemon assembleDebug
 
-      # 11. Upload APK
-      - name: Upload v20 APK
+      # 12. Upload APK
+      - name: Upload v23 APK
         uses: actions/upload-artifact@v4
         with:
-          name: DEVINE-FON-ROULETTE-v20-APK
+          name: DEVINE-FON-ROULETTE-v23-APK
           path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
