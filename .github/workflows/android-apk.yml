@@ -16,34 +16,51 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      # 1. Download repository
+      # 1. Checkout repository
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. Extract the actual v20 ZIP
-      - name: Extract and verify v20 ZIP
+      # 2. Extract outer ZIP and inner project ZIP
+      - name: Extract and verify v20 project
         shell: bash
         run: |
           set -euo pipefail
 
-          ZIP_FILE="DEVINE-FON-ROULETTE-v20-COMPACT-KEYPAD.zip"
+          OUTER_ZIP="DEVINE-FON-ROULETTE-v20-COMPACT-KEYPAD.zip"
+          INNER_ZIP_NAME="DEVINE-FON-ROULETTE-FRESH-STRATEGY-REPORT-v18.zip"
 
-          if [[ ! -f "$ZIP_FILE" ]]; then
-            echo "::error::Required v20 ZIP not found in repository root."
+          if [[ ! -f "$OUTER_ZIP" ]]; then
+            echo "::error::Outer v20 ZIP not found."
             ls -la
             exit 1
           fi
 
-          mkdir -p extracted
-          unzip -q "$ZIP_FILE" -d extracted
+          mkdir -p outer_extracted project_extracted
 
-          PACKAGE_JSON=$(find extracted -type f \
+          echo "Extracting outer ZIP..."
+          unzip -q "$OUTER_ZIP" -d outer_extracted
+
+          INNER_ZIP=$(find outer_extracted -type f \
+            -name "$INNER_ZIP_NAME" -print -quit)
+
+          if [[ -z "$INNER_ZIP" ]]; then
+            echo "::error::Inner project ZIP not found."
+            find outer_extracted -type f
+            exit 1
+          fi
+
+          echo "Found inner ZIP: $INNER_ZIP"
+          echo "Extracting inner project ZIP..."
+
+          unzip -q "$INNER_ZIP" -d project_extracted
+
+          PACKAGE_JSON=$(find project_extracted -type f \
             -path "*/source/devine-fon-android/package.json" \
             -print -quit)
 
           if [[ -z "$PACKAGE_JSON" ]]; then
-            echo "::error::Android project package.json not found inside ZIP."
-            find extracted -maxdepth 7 -type f | head -100
+            echo "::error::Android package.json not found after extracting both ZIPs."
+            find project_extracted -maxdepth 8 -type f | head -150
             exit 1
           fi
 
@@ -87,7 +104,7 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      # 6. Install project dependencies
+      # 6. Install Capacitor dependencies
       - name: Install Capacitor dependencies
         shell: bash
         run: |
@@ -101,7 +118,7 @@ jobs:
             npx cap add android
           fi
 
-      # 7. Sync Android
+      # 7. Sync Android project
       - name: Sync Android project
         shell: bash
         run: |
@@ -111,7 +128,7 @@ jobs:
 
           npx cap sync android
 
-      # 8. Apply app branding
+      # 8. Apply Android branding
       - name: Apply Android branding
         shell: bash
         run: |
@@ -119,12 +136,12 @@ jobs:
 
           cd "$PROJECT_DIR"
 
-          if [[ -f scripts/apply-android-branding.sh ]]; then
-            bash scripts/apply-android-branding.sh
-          else
+          if [[ ! -f scripts/apply-android-branding.sh ]]; then
             echo "::error::Android branding script not found."
             exit 1
           fi
+
+          bash scripts/apply-android-branding.sh
 
       # 9. Verify Android project
       - name: Verify Android project
