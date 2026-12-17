@@ -13,62 +13,58 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Find and verify v18 project
+      - name: Extract and verify v18 ZIP
         shell: bash
         run: |
           set -euo pipefail
 
-          PROJECT_DIR=""
+          ZIP_FILE="DEVINE-FON-ROULETTE-FRESH-STRATEGY-REPORT-v18.zip"
 
-          for candidate in \
-            "source/devine-fon-android" \
-            "DEVINE-FON-ROULETTE-main/source/devine-fon-android"; do
-            if [[ -f "$candidate/package.json" ]]; then
-              PROJECT_DIR="$candidate"
-              break
-            fi
-          done
-
-          if [[ -z "$PROJECT_DIR" ]]; then
-            CONFIG=$(find . -type f \
-              -path "*/source/devine-fon-android/capacitor.config.json" \
-              -print -quit)
-
-            if [[ -n "$CONFIG" ]]; then
-              PROJECT_DIR="${CONFIG%/capacitor.config.json}"
-            fi
-          fi
-
-          if [[ -z "$PROJECT_DIR" ]]; then
-            echo "::error::v18 Android project not found"
+          if [[ ! -f "$ZIP_FILE" ]]; then
+            echo "::error::v18 ZIP file not found in repository root."
             ls -la
             exit 1
           fi
 
+          mkdir -p extracted
+          unzip -q "$ZIP_FILE" -d extracted
+
+          PACKAGE_JSON=$(find extracted -type f \
+            -path "*/source/devine-fon-android/package.json" \
+            -print -quit)
+
+          if [[ -z "$PACKAGE_JSON" ]]; then
+            echo "::error::Android package.json not found inside v18 ZIP."
+            find extracted -maxdepth 5 -type f | head -100
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "$PACKAGE_JSON")"
+
           for file in \
-            package.json \
             capacitor.config.json \
             www/index.html \
             www/app.js \
             scripts/apply-android-branding.sh \
             android-branding/drawable/ic_launcher_foreground.png; do
-            test -f "$PROJECT_DIR/$file" || {
-              echo "::error::Missing $PROJECT_DIR/$file"
+
+            if [[ ! -f "$PROJECT_DIR/$file" ]]; then
+              echo "::error::Missing file: $PROJECT_DIR/$file"
               exit 1
-            }
+            fi
           done
 
           node --check "$PROJECT_DIR/www/app.js"
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Verified project: $PROJECT_DIR"
+          echo "V18 PROJECT VERIFIED: $PROJECT_DIR"
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -98,7 +94,7 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      - name: Install Capacitor
+      - name: Install Capacitor dependencies
         shell: bash
         run: |
           set -euo pipefail
@@ -111,18 +107,22 @@ jobs:
             npx cap add android
           fi
 
-      - name: Sync Android
+      - name: Sync Android project
         shell: bash
         run: |
           set -euo pipefail
+
           cd "$PROJECT_DIR"
+
           npx cap sync android
 
       - name: Apply DVC branding
         shell: bash
         run: |
           set -euo pipefail
+
           cd "$PROJECT_DIR"
+
           bash scripts/apply-android-branding.sh
 
       - name: Verify Android project
@@ -137,7 +137,7 @@ jobs:
 
           node --check "$PROJECT_DIR/www/app.js"
 
-      - name: Build APK
+      - name: Build Android APK
         shell: bash
         run: |
           set -euo pipefail
@@ -146,7 +146,7 @@ jobs:
 
           ./gradlew --no-daemon assembleDebug
 
-      - name: Upload APK
+      - name: Upload v18 APK
         uses: actions/upload-artifact@v4
         with:
           name: DEVINE-FON-ROULETTE-v18-APK
