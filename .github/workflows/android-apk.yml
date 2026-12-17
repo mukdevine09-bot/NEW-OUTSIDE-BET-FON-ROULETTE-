@@ -59,6 +59,7 @@ jobs:
           fi
 
           PROJECT_DIR="$(dirname "$PACKAGE_JSON")"
+
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
           echo "Android project: $PROJECT_DIR"
@@ -70,13 +71,13 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # 4. Setup Node
+      # 4. Setup Node.js
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      # 5. Setup Android SDK
+      # 5. Install Android SDK
       - name: Install Android SDK
         shell: bash
         run: |
@@ -97,7 +98,7 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      # 6. Correct invalid Filesystem dependency
+      # 6. Fix Capacitor Filesystem dependency
       - name: Fix Capacitor Filesystem version
         shell: bash
         run: |
@@ -107,7 +108,6 @@ jobs:
 
           npm pkg set 'dependencies.@capacitor/filesystem=^7.1.9'
 
-          echo "Corrected Filesystem dependency:"
           npm pkg get 'dependencies.@capacitor/filesystem'
 
       # 7. Install dependencies
@@ -132,7 +132,7 @@ jobs:
 
           test -f www/bundle.js
 
-      # 9. Prepare Android
+      # 9. Prepare Android platform
       - name: Prepare Android platform
         shell: bash
         run: |
@@ -144,7 +144,7 @@ jobs:
             npx cap add android
           fi
 
-      # 10. Sync Capacitor
+      # 10. Sync Android
       - name: Sync Android project
         shell: bash
         run: |
@@ -166,21 +166,26 @@ jobs:
 
           bash scripts/apply-android-branding.sh
 
-      # 12. Verify project
+      # 12. Verify Android project
       - name: Verify Android project
         shell: bash
         run: |
           set -euo pipefail
 
+          cd "$PROJECT_DIR"
+
+          echo "Checking Android project..."
+
           test -f android/gradlew
           test -f android/app/src/main/AndroidManifest.xml
           test -f www/bundle.js
+          test -f www/app.js
 
           chmod +x android/gradlew
 
           node --check www/app.js
 
-          echo "Project verification passed."
+          echo "Android project verification passed."
 
       # 13. Build APK
       - name: Build Android APK
@@ -201,7 +206,7 @@ jobs:
           APK="$PROJECT_DIR/android/app/build/outputs/apk/debug/app-debug.apk"
 
           if [[ ! -f "$APK" ]]; then
-            echo "::error::APK not generated."
+            echo "::error::APK was not generated."
             exit 1
           fi
 
