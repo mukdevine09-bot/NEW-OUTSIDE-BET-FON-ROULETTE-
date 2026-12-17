@@ -1,5 +1,5 @@
 
-name: Build DEVINE FON ROULETTE v18 Android APK
+name: Build DEVINE FON ROULETTE v18 APK
 
 on:
   workflow_dispatch:
@@ -13,28 +13,62 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify v18 source
+      - name: Find and verify v18 project
         shell: bash
         run: |
           set -euo pipefail
 
-          PROJECT_DIR="source/devine-fon-android"
+          PROJECT_DIR=""
 
-          test -f "$PROJECT_DIR/package.json"
-          test -f "$PROJECT_DIR/capacitor.config.json"
-          test -f "$PROJECT_DIR/www/index.html"
-          test -f "$PROJECT_DIR/www/app.js"
-          test -f "$PROJECT_DIR/scripts/apply-android-branding.sh"
+          for candidate in \
+            "source/devine-fon-android" \
+            "DEVINE-FON-ROULETTE-main/source/devine-fon-android"; do
+            if [[ -f "$candidate/package.json" ]]; then
+              PROJECT_DIR="$candidate"
+              break
+            fi
+          done
+
+          if [[ -z "$PROJECT_DIR" ]]; then
+            CONFIG=$(find . -type f \
+              -path "*/source/devine-fon-android/capacitor.config.json" \
+              -print -quit)
+
+            if [[ -n "$CONFIG" ]]; then
+              PROJECT_DIR="${CONFIG%/capacitor.config.json}"
+            fi
+          fi
+
+          if [[ -z "$PROJECT_DIR" ]]; then
+            echo "::error::v18 Android project not found"
+            ls -la
+            exit 1
+          fi
+
+          for file in \
+            package.json \
+            capacitor.config.json \
+            www/index.html \
+            www/app.js \
+            scripts/apply-android-branding.sh \
+            android-branding/drawable/ic_launcher_foreground.png; do
+            test -f "$PROJECT_DIR/$file" || {
+              echo "::error::Missing $PROJECT_DIR/$file"
+              exit 1
+            }
+          done
 
           node --check "$PROJECT_DIR/www/app.js"
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "Verified project: $PROJECT_DIR"
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -53,7 +87,7 @@ jobs:
           set -euo pipefail
 
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
-            -type f -name sdkmanager | head -n 1)
+            -type f -name sdkmanager -print -quit)
 
           test -n "$SDKMANAGER"
 
@@ -64,7 +98,7 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      - name: Install Capacitor dependencies
+      - name: Install Capacitor
         shell: bash
         run: |
           set -euo pipefail
@@ -73,53 +107,50 @@ jobs:
 
           npm install
 
-          if [ ! -d android ]; then
+          if [[ ! -d android ]]; then
             npx cap add android
           fi
 
-      - name: Sync Android project
+      - name: Sync Android
         shell: bash
         run: |
           set -euo pipefail
-
           cd "$PROJECT_DIR"
-
           npx cap sync android
 
-      - name: Apply DVC Android branding
+      - name: Apply DVC branding
         shell: bash
         run: |
           set -euo pipefail
-
           cd "$PROJECT_DIR"
-
           bash scripts/apply-android-branding.sh
 
-      - name: Verify application source
+      - name: Verify Android project
         shell: bash
         run: |
           set -euo pipefail
 
           test -f "$PROJECT_DIR/android/gradlew"
-          test -f "$PROJECT_DIR/www/app.js"
+          test -f "$PROJECT_DIR/android/app/src/main/AndroidManifest.xml"
+
+          chmod +x "$PROJECT_DIR/android/gradlew"
+
           node --check "$PROJECT_DIR/www/app.js"
 
-      - name: Build Android APK
+      - name: Build APK
         shell: bash
         run: |
           set -euo pipefail
 
           cd "$PROJECT_DIR/android"
 
-          chmod +x gradlew
-
           ./gradlew --no-daemon assembleDebug
 
-      - name: Upload v18 APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: DEVINE-FON-ROULETTE-v18-APK
-          path: source/devine-fon-android/android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
           
