@@ -1,5 +1,5 @@
 
-name: Build DEVINE FON ROULETTE v18 APK
+name: Build DEVINE FON ROULETTE v20 APK
 
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract and verify v18 ZIP
+      - name: Extract and verify v20 ZIP
         shell: bash
         run: |
           set -euo pipefail
@@ -27,7 +27,7 @@ jobs:
           ZIP_FILE="DEVINE-FON-ROULETTE-FRESH-STRATEGY-REPORT-v18.zip"
 
           if [[ ! -f "$ZIP_FILE" ]]; then
-            echo "::error::v18 ZIP file not found in repository root."
+            echo "::error::Required project ZIP not found in repository root."
             ls -la
             exit 1
           fi
@@ -40,7 +40,7 @@ jobs:
             -print -quit)
 
           if [[ -z "$PACKAGE_JSON" ]]; then
-            echo "::error::Android package.json not found inside v18 ZIP."
+            echo "::error::Android package.json not found inside ZIP."
             find extracted -maxdepth 5 -type f | head -100
             exit 1
           fi
@@ -64,7 +64,7 @@ jobs:
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "V18 PROJECT VERIFIED: $PROJECT_DIR"
+          echo "V20 PROJECT VERIFIED: $PROJECT_DIR"
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -146,10 +146,10 @@ jobs:
 
           ./gradlew --no-daemon assembleDebug
 
-      - name: Upload v18 APK
+      - name: Upload v20 APK
         uses: actions/upload-artifact@v4
         with:
-          name: DEVINE-FON-ROULETTE-v18-APK
+          name: DEVINE-FON-ROULETTE-v20-APK
           path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
